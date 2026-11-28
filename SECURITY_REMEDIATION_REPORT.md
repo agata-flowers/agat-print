@@ -220,3 +220,13 @@ Stage 16 в remediation не входит.
 
 Security audit по-прежнему блокирует применимые production Critical/High.
 Остаточные риски из раздела 6 не изменились. Stage 16 не начинался.
+
+## Follow-up: Effect advisory during Stage 17.7
+
+28 ноября 2026 года обязательный audit gate обнаружил новый advisory
+`GHSA-7589-6fvf-x4pw` (high, ReDoS) в точном транзитивном пути
+`@prisma/config@6.19.3 > effect@3.21.0`. Уязвимость не была принята как
+исключение: resolution ограниченно поднят до исправленной совместимой версии
+`effect@3.22.1`. После обновления lockfile `pnpm security:audit`, Prisma
+validate, полная типизация, unit tests и production builds прошли; audit
+подтвердил `high=0`, `critical=0`.

@@ -7,6 +7,7 @@ overrides:
   "@nestjs/platform-express>multer": 2.5.0
   "@nestjs/swagger>js-yaml": 5.4.3
   "@prisma/config>deepmerge-ts": 8.0.2
+  "@prisma/config>effect": 3.22.1
   "@angular-devkit/core>picomatch": 4.0.7
   "@eslint/eslintrc>js-yaml": 4.3.2
   "ajv>fast-uri": 3.1.8
