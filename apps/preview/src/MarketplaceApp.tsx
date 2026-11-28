@@ -28,6 +28,7 @@ import {
   rankAssignmentCandidates,
   type RankedCandidate,
 } from "./marketplace-assignment";
+import { PhotoServicesFlow, type PhotoServiceCartItem } from "./photo-services";
 import "./marketplace.css";
 
 type Cart = Record<string, number>;
@@ -38,6 +39,7 @@ type DemoOrder = {
   fulfillment: "pickup" | "courier";
   status: "created" | "preparing" | "ready";
   items: Array<{ offerId: string; quantity: number }>;
+  serviceItems?: PhotoServiceCartItem[];
 };
 type SellerOverride = Record<string, { price: number; stock: number }>;
 
@@ -1635,6 +1637,8 @@ function CartPage(
   props: CommonPageProps & {
     cart: Cart;
     setQuantity: (offerId: string, quantity: number) => void;
+    serviceCart: PhotoServiceCartItem[];
+    removeService: (id: string) => void;
   },
 ) {
   const copy = getMarketplaceCopy(props.locale);
@@ -1658,6 +1662,11 @@ function CartPage(
         line.quantity,
     0,
   );
+  const serviceSubtotal = props.serviceCart.reduce(
+    (sum, item) => sum + item.priceMinor,
+    0,
+  );
+  const total = subtotal + serviceSubtotal;
   return (
     <div className="market-cart-page">
       <div className="market-page-heading">
@@ -1666,9 +1675,48 @@ function CartPage(
           <h1>{copy.cart}</h1>
         </div>
       </div>
-      {groups.length ? (
+      {groups.length || props.serviceCart.length ? (
         <div className="market-cart-layout">
           <div>
+            {props.serviceCart.length ? (
+              <section className="market-cart-group market-service-cart">
+                <button
+                  onClick={() => props.navigate("/photo-services")}
+                  type="button"
+                >
+                  <Icon name="photo" />{" "}
+                  {ui(
+                    props.locale,
+                    "Настроенные фотоуслуги",
+                    "Sozlangan fotoxizmatlar",
+                    "Configured photo services",
+                  )}
+                </button>
+                {props.serviceCart.map((item) => (
+                  <article key={item.id}>
+                    <span className="service-mark" aria-hidden="true">
+                      ▧
+                    </span>
+                    <div>
+                      <strong>{item.title[props.locale]}</strong>
+                      <small>
+                        {item.format} · {item.quantity}{" "}
+                        {ui(props.locale, "шт.", "dona", "prints")}
+                      </small>
+                    </div>
+                    <span>
+                      {money(item.priceMinor, props.locale)} {copy.sum}
+                    </span>
+                    <button
+                      onClick={() => props.removeService(item.id)}
+                      type="button"
+                    >
+                      {copy.remove}
+                    </button>
+                  </article>
+                ))}
+              </section>
+            ) : null}
             {groups.map(({ seller, lines: sellerLines }) => (
               <section className="market-cart-group" key={seller.id}>
                 <button
@@ -1735,7 +1783,7 @@ function CartPage(
             <div>
               <span>{copy.subtotal}</span>
               <strong>
-                {money(subtotal, props.locale)} {copy.sum}
+                {money(total, props.locale)} {copy.sum}
               </strong>
             </div>
             <div>
@@ -1745,7 +1793,7 @@ function CartPage(
             <div className="total">
               <span>{copy.total}</span>
               <strong>
-                {money(subtotal, props.locale)} {copy.sum}
+                {money(total, props.locale)} {copy.sum}
               </strong>
             </div>
             <button onClick={() => props.navigate("/checkout")} type="button">
@@ -1770,14 +1818,15 @@ function CartPage(
 function CheckoutPage(
   props: CommonPageProps & {
     cart: Cart;
+    serviceCart: PhotoServiceCartItem[];
     createOrder: (fulfillment: "pickup" | "courier") => void;
   },
 ) {
   const copy = getMarketplaceCopy(props.locale);
   const [address, setAddress] = useState("");
   const [method, setMethod] = useState<"pickup" | "courier">("pickup");
-  const total = Object.entries(props.cart).reduce(
-    (sum, [offerId, quantity]) => {
+  const total =
+    Object.entries(props.cart).reduce((sum, [offerId, quantity]) => {
       const product = props.products.find((item) =>
         item.offers.some((offer) => offer.id === offerId),
       );
@@ -1786,9 +1835,7 @@ function CheckoutPage(
         (product ? effectiveOfferPrice(product, offerId, props.overrides) : 0) *
           quantity
       );
-    },
-    0,
-  );
+    }, 0) + props.serviceCart.reduce((sum, item) => sum + item.priceMinor, 0);
   return (
     <div className="market-checkout-page">
       <div className="market-page-heading">
@@ -1837,7 +1884,12 @@ function CheckoutPage(
               />
             </label>
           ) : null}
-          <button disabled={!Object.keys(props.cart).length} type="submit">
+          <button
+            disabled={
+              !Object.keys(props.cart).length && !props.serviceCart.length
+            }
+            type="submit"
+          >
             {copy.confirmOrder}
           </button>
         </form>
@@ -3080,6 +3132,7 @@ export function MarketplaceApp() {
   const [toast, setToast] = useState("");
   const [showBackToTop, setShowBackToTop] = useState(false);
   const [cart, setCart] = useState<Cart>(() => read(STORAGE.cart, {}));
+  const [serviceCart, setServiceCart] = useState<PhotoServiceCartItem[]>([]);
   const [favorites, setFavorites] = useState<string[]>(() =>
     read(STORAGE.favorites, []),
   );
@@ -3200,18 +3253,44 @@ export function MarketplaceApp() {
       else next[offerId] = Math.min(quantity, 99);
       return next;
     });
-  const cartCount = Object.values(cart).reduce((sum, count) => sum + count, 0);
+  const cartCount =
+    Object.values(cart).reduce((sum, count) => sum + count, 0) +
+    serviceCart.length;
+  const addPhotoService = (item: PhotoServiceCartItem) => {
+    setServiceCart((current) => [...current, item]);
+    setToast(
+      ui(
+        locale,
+        "Фотоуслуга добавлена в корзину",
+        "Fotoxizmat savatga qo‘shildi",
+        "Photo service added to cart",
+      ),
+    );
+  };
+  const buyPhotoService = (item: PhotoServiceCartItem) => {
+    setServiceCart((current) => [...current, item]);
+    navigate("/checkout");
+  };
   const createOrder = (fulfillment: "pickup" | "courier") => {
-    const total = Object.entries(cart).reduce((sum, [offerId, quantity]) => {
-      const product = products.find((item) =>
-        item.offers.some((offer) => offer.id === offerId),
-      );
-      return (
-        sum +
-        (product ? effectiveOfferPrice(product, offerId, overrides) : 0) *
-          quantity
-      );
-    }, 0);
+    const productTotal = Object.entries(cart).reduce(
+      (sum, [offerId, quantity]) => {
+        const product = products.find((item) =>
+          item.offers.some((offer) => offer.id === offerId),
+        );
+        return (
+          sum +
+          (product ? effectiveOfferPrice(product, offerId, overrides) : 0) *
+            quantity
+        );
+      },
+      0,
+    );
+    const serviceTotal = serviceCart.reduce(
+      (sum, item) => sum + item.priceMinor,
+      0,
+    );
+    const total = productTotal + serviceTotal;
+    const includesPhotoService = serviceCart.length > 0;
     const order: DemoOrder = {
       id: `DEMO-${String(orders.length + 1).padStart(4, "0")}`,
       createdAt: new Date().toISOString(),
@@ -3222,11 +3301,15 @@ export function MarketplaceApp() {
         offerId,
         quantity,
       })),
+      serviceItems: serviceCart,
     };
     setOrders((current) => [order, ...current]);
     setCart({});
+    setServiceCart([]);
     setToast(copy.orderCreated);
-    navigate("/account/orders");
+    navigate(
+      includesPhotoService ? "/photo-services/assignment" : "/account/orders",
+    );
   };
   const repeatOrder = (order: DemoOrder) => {
     setCart(
@@ -3297,12 +3380,45 @@ export function MarketplaceApp() {
   const productSlug = cleanPath.match(/^\/product\/([^/]+)/)?.[1];
   const storeSlug = cleanPath.match(/^\/store\/([^/]+)/)?.[1];
   const serviceId = cleanPath.match(/^\/service\/([^/]+)/)?.[1];
+  const isPhotoRoute = cleanPath.startsWith("/photo-services");
+  const isPhotoAssignment = cleanPath === "/photo-services/assignment";
   const accountSection =
     cleanPath.match(/^\/account\/([^/]+)/)?.[1] ?? "overview";
   const sellerSection =
     cleanPath.match(/^\/seller\/([^/]+)/)?.[1] ?? "dashboard";
-  if (productSlug) page = <ProductPage {...common} slug={productSlug} />;
+  if (isPhotoAssignment)
+    page = (
+      <AssignmentSimulation
+        locale={locale}
+        navigate={navigate}
+        service={
+          premiumServices.find((item) => item.id === "id-photo") ??
+          premiumServices[0]!
+        }
+      />
+    );
+  else if (isPhotoRoute)
+    page = (
+      <PhotoServicesFlow
+        addToCart={addPhotoService}
+        buyNow={buyPhotoService}
+        locale={locale}
+        navigate={navigate}
+        route={route}
+      />
+    );
+  else if (productSlug) page = <ProductPage {...common} slug={productSlug} />;
   else if (storeSlug) page = <StorePage {...common} slug={storeSlug} />;
+  else if (serviceId === "id-photo" || serviceId === "idPhoto")
+    page = (
+      <PhotoServicesFlow
+        addToCart={addPhotoService}
+        buyNow={buyPhotoService}
+        locale={locale}
+        navigate={navigate}
+        route="/photo-services"
+      />
+    );
   else if (serviceId)
     page = (
       <ServicePage
@@ -3315,9 +3431,26 @@ export function MarketplaceApp() {
       />
     );
   else if (cleanPath === "/cart")
-    page = <CartPage {...common} cart={cart} setQuantity={setQuantity} />;
+    page = (
+      <CartPage
+        {...common}
+        cart={cart}
+        removeService={(id) =>
+          setServiceCart((current) => current.filter((item) => item.id !== id))
+        }
+        serviceCart={serviceCart}
+        setQuantity={setQuantity}
+      />
+    );
   else if (cleanPath === "/checkout")
-    page = <CheckoutPage {...common} cart={cart} createOrder={createOrder} />;
+    page = (
+      <CheckoutPage
+        {...common}
+        cart={cart}
+        createOrder={createOrder}
+        serviceCart={serviceCart}
+      />
+    );
   else if (cleanPath.startsWith("/account"))
     page = (
       <AccountPage
